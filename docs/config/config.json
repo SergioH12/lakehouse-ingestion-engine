@@ -1,0 +1,337 @@
+[
+  {
+    "pipeline_id": "erp_inventario_bronze",
+    "datasource": "erp",
+    "dataset": "inventario",
+
+    "source": {
+      "type": "autoloader",
+      "format": "cloudFiles",
+      "path": "abfss://landing@mastersahs002sta.dfs.core.windows.net/inventario/erp/parquet",
+      "options": {
+        "cloudFiles.format": "parquet",
+        "cloudFiles.schemaLocation": "abfss://checkpoints@mastersahs002sta.dfs.core.windows.net/_schemas/inventario/erp",
+        "cloudFiles.rescuedDataColumn": "_rescued_data",
+        "recursiveFileLookup": "true"
+      },
+      "schema": {
+        "type": "struct",
+        "fields": [
+          { "name": "product_id",          "type": "string",        "nullable": false },
+          { "name": "product_name",        "type": "string",        "nullable": true  },
+          { "name": "category",            "type": "string",        "nullable": true  },
+          { "name": "warehouse_id",        "type": "string",        "nullable": true  },
+          { "name": "warehouse_location",  "type": "string",        "nullable": true  },
+          { "name": "stock_quantity",      "type": "long",          "nullable": true  },
+          { "name": "reserved_quantity",   "type": "long",          "nullable": true  },
+          { "name": "available_quantity",  "type": "long",          "nullable": true  },
+          { "name": "reorder_level",       "type": "long",          "nullable": true  },
+          { "name": "unit_cost",           "type": "double",        "nullable": true  },
+          { "name": "last_update",         "type": "timestamp",     "nullable": true  }
+        ]
+      },
+      "streaming": {
+        "trigger": "availableNow",
+        "checkpointLocation": "abfss://checkpoints@mastersahs002sta.dfs.core.windows.net/inventario/erp"
+      }
+    },
+
+    "transformations": {
+      "casts":   { "unit_cost": "decimal(18,2)" },
+      "filters": ["product_id IS NOT NULL"]
+    },
+
+    "incremental": { "enabled": true, "strategy": "autoloader" },
+
+    "sink": {
+      "catalog": "main",
+      "schema": "bronze_inventario",
+      "table": "erp_inventario",
+      "format": "delta",
+      "mode": "merge",
+      "path": "abfss://bronze@mastersahs002sta.dfs.core.windows.net/inventario/erp",
+      "partitionBy": ["warehouse_id"],
+      "merge": {
+        "enabled": true,
+        "keys": ["product_id", "warehouse_id"]
+      }
+    },
+
+    "data_quality": {
+      "enabled": true,
+      "expectations": [
+        { "name": "not_null_product_id",   "rule": "product_id IS NOT NULL",         "action": "drop" },
+        { "name": "non_negative_stock",    "rule": "stock_quantity >= 0",            "action": "warn" },
+        { "name": "consistent_quantities", "rule": "available_quantity = stock_quantity - reserved_quantity", "action": "warn" }
+      ]
+    },
+
+    "logging": { "level": "INFO", "table": "main.monitoring.ingestion_logs" },
+    "retry_policy": { "max_retries": 3, "backoff_seconds": 10 }
+  },
+
+
+  {
+    "pipeline_id": "meteorologia_satelite_bronze",
+    "datasource": "satel",
+    "dataset": "meteorologia",
+
+    "source": {
+      "type": "autoloader",
+      "format": "cloudFiles",
+      "path": "abfss://landing@mastersahs002sta.dfs.core.windows.net/meteorologia/satel/jpg",
+      "options": {
+        "cloudFiles.format": "binaryFile",
+        "cloudFiles.schemaLocation": "abfss://checkpoints@mastersahs002sta.dfs.core.windows.net/_schemas/meteorologia/satel",
+        "pathGlobFilter": "*.jpg",
+        "recursiveFileLookup": "true"
+      },
+      "streaming": {
+        "trigger": "availableNow",
+        "checkpointLocation": "abfss://checkpoints@mastersahs002sta.dfs.core.windows.net/meteorologia/satel"
+      }
+    },
+
+    "transformations": {
+      "filters": ["length > 0"]
+    },
+
+    "incremental": { "enabled": true, "strategy": "autoloader" },
+
+    "sink": {
+      "catalog": "main",
+      "schema": "bronze_meteorologia",
+      "table": "satel_imagenes",
+      "format": "delta",
+      "mode": "append",
+      "path": "abfss://bronze@mastersahs002sta.dfs.core.windows.net/meteorologia/satel",
+      "merge": { "enabled": false, "keys": [] }
+    },
+
+    "data_quality": {
+      "enabled": true,
+      "expectations": [
+        { "name": "non_empty_image", "rule": "length > 1024", "action": "warn" },
+        { "name": "valid_path",      "rule": "path IS NOT NULL", "action": "drop" }
+      ]
+    },
+
+    "logging": { "level": "INFO", "table": "main.monitoring.ingestion_logs" },
+    "retry_policy": { "max_retries": 3, "backoff_seconds": 10 }
+  },
+
+
+  {
+    "pipeline_id": "ventas_online_api_bronze",
+    "datasource": "api",
+    "dataset": "ventas_online",
+
+    "source": {
+      "type": "autoloader",
+      "format": "cloudFiles",
+      "path": "abfss://landing@mastersahs002sta.dfs.core.windows.net/ventas_online/api/json",
+      "options": {
+        "cloudFiles.format": "json",
+        "cloudFiles.inferColumnTypes": "true",
+        "cloudFiles.schemaEvolutionMode": "addNewColumns",
+        "cloudFiles.schemaLocation": "abfss://checkpoints@mastersahs002sta.dfs.core.windows.net/_schemas/ventas_online/api",
+        "cloudFiles.rescuedDataColumn": "_rescued_data",
+        "multiLine": "true",
+        "recursiveFileLookup": "true"
+      },
+      "streaming": {
+        "trigger": "availableNow",
+        "checkpointLocation": "abfss://checkpoints@mastersahs002sta.dfs.core.windows.net/ventas_online/api"
+      }
+    },
+
+    "transformations": {
+      "casts": {
+        "order_date":   "timestamp",
+        "updated_at":   "timestamp",
+        "total_amount": "decimal(18,2)"
+      },
+      "filters": ["order_id IS NOT NULL"]
+    },
+
+    "incremental": { "enabled": true, "strategy": "autoloader" },
+
+    "sink": {
+      "catalog": "main",
+      "schema": "bronze_ventas",
+      "table": "ventas_online",
+      "format": "delta",
+      "mode": "merge",
+      "path": "abfss://bronze@mastersahs002sta.dfs.core.windows.net/ventas_online/api",
+      "merge": {
+        "enabled": true,
+        "keys": ["order_id"]
+      }
+    },
+
+    "data_quality": {
+      "enabled": true,
+      "expectations": [
+        { "name": "not_null_order_id",  "rule": "order_id IS NOT NULL",                          "action": "drop" },
+        { "name": "positive_total",     "rule": "total_amount > 0",                              "action": "warn" },
+        { "name": "known_status",       "rule": "status IN ('pending','completed','cancelled','refunded')", "action": "warn" }
+      ]
+    },
+
+    "logging": { "level": "INFO", "table": "main.monitoring.ingestion_logs" },
+    "retry_policy": { "max_retries": 3, "backoff_seconds": 10 }
+  },
+
+
+  {
+    "pipeline_id": "sensores_iot_bronze",
+    "datasource": "iot",
+    "dataset": "sensores",
+
+    "source": {
+      "type": "eventhubs",
+      "namespace": "lakehouse-ntic-ehns",
+      "eventHub": "sensores",
+      "consumerGroup": "$Default",
+      "startingOffsets": "earliest",
+      "connectionStringSecret": {
+        "scope": "lakehouse-ntic",
+        "key": "eh-sensores-listen-cs"
+      },
+      "schemaRegistry": {
+        "group": "lakehouse-ntic-schemas",
+        "name": "IoTSensorReading",
+        "version": 1
+      },
+      "avroSchema": {
+        "type": "record",
+        "name": "SensorReading",
+        "namespace": "com.lakehouse.ntic",
+        "fields": [
+          { "name": "sensor_id",     "type": "string" },
+          { "name": "timestamp",     "type": "string" },
+          { "name": "temperature",   "type": "double" },
+          { "name": "humidity",      "type": "double" },
+          { "name": "soil_moisture", "type": "double" },
+          { "name": "location",      "type": "string" }
+        ]
+      },
+      "options": {
+        "maxOffsetsPerTrigger": "50000"
+      },
+      "streaming": {
+        "trigger": "availableNow",
+        "checkpointLocation": "abfss://checkpoints@mastersahs002sta.dfs.core.windows.net/eventhubs/sensores"
+      }
+    },
+
+    "transformations": {
+      "casts": { "timestamp": "timestamp" },
+      "filters": ["sensor_id IS NOT NULL"]
+    },
+
+    "incremental": { "enabled": true, "strategy": "eventhubs" },
+
+    "sink": {
+      "catalog": "main",
+      "schema": "bronze_iot",
+      "table": "sensores",
+      "format": "delta",
+      "mode": "append",
+      "path": "abfss://bronze@mastersahs002sta.dfs.core.windows.net/iot/sensores",
+      "partitionBy": ["location"],
+      "merge": { "enabled": false, "keys": [] }
+    },
+
+    "data_quality": {
+      "enabled": true,
+      "expectations": [
+        { "name": "not_null_sensor_id",  "rule": "sensor_id IS NOT NULL",                       "action": "drop" },
+        { "name": "plausible_temp",      "rule": "temperature BETWEEN -50 AND 80",              "action": "warn" },
+        { "name": "valid_humidity",      "rule": "humidity BETWEEN 0 AND 100",                  "action": "warn" },
+        { "name": "valid_soil_moisture", "rule": "soil_moisture BETWEEN 0 AND 100",             "action": "warn" }
+      ]
+    },
+
+    "logging": { "level": "INFO", "table": "main.monitoring.ingestion_logs" },
+    "retry_policy": { "max_retries": 3, "backoff_seconds": 15 }
+  },
+
+
+  {
+    "pipeline_id": "eventos_web_rt_bronze",
+    "datasource": "web",
+    "dataset": "eventos_app",
+
+    "source": {
+      "type": "eventhubs",
+      "namespace": "lakehouse-ntic-ehns",
+      "eventHub": "eventos",
+      "consumerGroup": "$Default",
+      "startingOffsets": "earliest",
+      "connectionStringSecret": {
+        "scope": "lakehouse-ntic",
+        "key": "eh-eventos-listen-cs"
+      },
+      "schemaRegistry": {
+        "group": "lakehouse-ntic-schemas",
+        "name": "CustomerEvent",
+        "version": 1
+      },
+      "avroSchema": {
+        "type": "record",
+        "name": "CustomerEvent",
+        "namespace": "com.lakehouse.ntic",
+        "fields": [
+          { "name": "event_id",   "type": "string" },
+          { "name": "event_type", "type": "string" },
+          { "name": "user_id",    "type": "string" },
+          { "name": "timestamp",  "type": "string" },
+          { "name": "device",     "type": "string" },
+          {
+            "name": "properties",
+            "type": { "type": "map", "values": "string" }
+          }
+        ]
+      },
+      "options": {
+        "maxOffsetsPerTrigger": "100000"
+      },
+      "streaming": {
+        "trigger": "availableNow",
+        "checkpointLocation": "abfss://checkpoints@mastersahs002sta.dfs.core.windows.net/eventhubs/eventos"
+      }
+    },
+
+    "transformations": {
+      "casts": { "timestamp": "timestamp" },
+      "filters": ["event_id IS NOT NULL", "user_id IS NOT NULL"]
+    },
+
+    "incremental": { "enabled": true, "strategy": "eventhubs" },
+
+    "sink": {
+      "catalog": "main",
+      "schema": "bronze_web",
+      "table": "eventos_app",
+      "format": "delta",
+      "mode": "append",
+      "path": "abfss://bronze@mastersahs002sta.dfs.core.windows.net/web/eventos",
+      "partitionBy": ["event_type"],
+      "merge": { "enabled": false, "keys": [] }
+    },
+
+    "data_quality": {
+      "enabled": true,
+      "expectations": [
+        { "name": "not_null_event_id", "rule": "event_id IS NOT NULL",                                                "action": "drop" },
+        { "name": "not_null_user_id",  "rule": "user_id IS NOT NULL",                                                 "action": "drop" },
+        { "name": "known_event_type",  "rule": "event_type IN ('product_view','add_to_cart','checkout','purchase','search','login')", "action": "warn" },
+        { "name": "known_device",      "rule": "device IN ('mobile','desktop','tablet')",                             "action": "warn" }
+      ]
+    },
+
+    "logging": { "level": "INFO", "table": "main.monitoring.ingestion_logs" },
+    "retry_policy": { "max_retries": 3, "backoff_seconds": 15 }
+  }
+]

@@ -1,0 +1,35 @@
+{
+    "type": "record",
+    "name": "CustomerEvent",
+    "namespace": "com.lakehouse.ntic",
+    "fields": [
+        {
+            "name": "event_id",
+            "type": "string"
+        },
+        {
+            "name": "event_type",
+            "type": "string"
+        },
+        {
+            "name": "user_id",
+            "type": "string"
+        },
+        {
+            "name": "timestamp",
+            "type": "string"
+        },
+        {
+            "name": "device",
+            "type": "string"
+        },
+        {
+            "name": "properties",
+            "type": {
+                "type": "map",
+                "values": "string"
+            },
+            "default": {}
+        }
+    ]
+}
